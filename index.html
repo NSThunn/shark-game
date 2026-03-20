@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Shark Survival: Ocean Feast</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #0077be;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none;
+        }
+        #gameCanvas {
+            display: block;
+            background: linear-gradient(#4db8ff, #003366);
+        }
+        #ui-layer {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-size: 28px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            pointer-events: none;
+        }
+        #game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 20, 40, 0.9);
+            color: white;
+            padding: 50px;
+            border-radius: 30px;
+            text-align: center;
+            display: none;
+            border: 5px solid #00d4ff;
+            box-shadow: 0 0 30px rgba(0,212,255,0.5);
+        }
+        h1 { margin-top: 0; color: #ff4d4d; }
+        .victory h1 { color: #00ffcc; }
+        button {
+            padding: 15px 40px;
+            font-size: 20px;
+            margin-top: 20px;
+            cursor: pointer;
+            border-radius: 50px;
+            border: none;
+            background: #00d4ff;
+            color: #002244;
+            font-weight: bold;
+            transition: transform 0.2s, background 0.2s;
+        }
+        button:hover {
+            background: #ffffff;
+            transform: scale(1.1);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">Score: <span id="score">0</span></div>
+
+    <div id="game-over">
+        <div id="status-content">
+            <h1>GAME OVER!</h1>
+            <p>You were eaten by a bigger fish!</p>
+        </div>
+        <p style="font-size: 24px;">Final Score: <span id="finalScore">0</span></p>
+        <button onclick="resetGame()">PLAY AGAIN</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const gameOverEl = document.getElementById('game-over');
+const statusContent = document.getElementById('status-content');
+const finalScoreEl = document.getElementById('finalScore');
+
+let score = 0;
+let gameActive = true;
+let enemies = [];
+const keys = {};
+
+const fishTypes = [
+    { name: 'Shrimp', minScore: 0, gain: 1, size: 25, emoji: '🦐' },
+    { name: 'Small Fish', minScore: 5, gain: 5, size: 40, emoji: '🐠' },
+    { name: 'Med Fish', minScore: 20, gain: 20, size: 60, emoji: '🐟' },
+    { name: 'Big Fish', minScore: 50, gain: 50, size: 90, emoji: '🐡' },
+    { name: 'Giant Fish', minScore: 200, gain: 200, size: 140, emoji: '🦈' },
+    { name: 'Whale', minScore: 1000, gain: 1000, size: 240, emoji: '🐋' }
+];
+
+let shark = { x: 0, y: 0, size: 45, speed: 6, dir: 1 };
+
+function init() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    shark.x = canvas.width / 2;
+    shark.y = canvas.height / 2;
+    shark.size = 45;
+    enemies = [];
+    score = 0;
+    gameActive = true;
+    gameOverEl.style.display = 'none';
+    gameOverEl.classList.remove('victory');
+    scoreEl.innerText = score;
+}
+
+// Input Handlers
+window.addEventListener('keydown', e => keys[e.code] = true);
+window.addEventListener('keyup', e => keys[e.code] = false);
+
+window.addEventListener('mousemove', e => { if(gameActive) moveSharkTo(e.clientX, e.clientY); });
+window.addEventListener('touchmove', e => { 
+    if(gameActive) {
+        e.preventDefault();
+        moveSharkTo(e.touches[0].clientX, e.touches[0].clientY);
+    }
+}, {passive: false});
+
+function moveSharkTo(tx, ty) {
+    const dx = tx - shark.x;
+    const dy = ty - shark.y;
+    shark.x += dx * 0.15;
+    shark.y += dy * 0.15;
+    if(dx > 2) shark.dir = 1;
+    if(dx < -2) shark.dir = -1;
+}
+
+class Enemy {
+    constructor() {
+        // Randomly pick a fish type
+        this.type = fishTypes[Math.floor(Math.random() * fishTypes.length)];
+        this.size = this.type.size;
+        this.speed = (Math.random() * 2) + 1.5;
+        this.dir = Math.random() > 0.5 ? 1 : -1;
+        this.y = Math.random() * (canvas.height - this.size);
+        this.x = this.dir === 1 ? -this.size : canvas.width + this.size;
+    }
+    update() { this.x += this.speed * this.dir; }
+    draw() {
+        ctx.save();
+        ctx.font = `${this.size}px Arial`;
+        ctx.translate(this.x, this.y);
+        if(this.dir === -1) ctx.scale(-1, 1);
+        ctx.fillText(this.type.emoji, -this.size/2, this.size/2);
+        ctx.restore();
+    }
+}
+
+function spawnEnemies() {
+    if (enemies.length < 12 && Math.random() < 0.03) enemies.push(new Enemy());
+}
+
+function checkCollisions() {
+    enemies.forEach((enemy, index) => {
+        const dx = shark.x - enemy.x;
+        const dy = (shark.y - shark.size/4) - (enemy.y - enemy.size/4);
+        const distance = Math.sqrt(dx*dx + dy*dy);
+
+        if (distance < (shark.size/2.5 + enemy.size/2.5)) {
+            if (score >= enemy.type.minScore) {
+                score += enemy.type.gain;
+                scoreEl.innerText = score;
+                shark.size = 45 + (Math.sqrt(score) * 2.5);
+                enemies.splice(index, 1);
+                
+                // Win Condition Check
+                if (enemy.type.name === 'Whale') endGame(true);
+            } else {
+                endGame(false);
+            }
+        }
+    });
+}
+
+function endGame(isWin) {
+    gameActive = false;
+    gameOverEl.style.display = 'block';
+    finalScoreEl.innerText = score;
+    if(isWin) {
+        gameOverEl.classList.add('victory');
+        statusContent.innerHTML = "<h1>OCEAN KING!</h1><p>You ate the Whale and ruled the sea!</p>";
+    } else {
+        statusContent.innerHTML = "<h1>GAME OVER!</h1><p>You tried to eat something too big!</p>";
+    }
+}
+
+function resetGame() {
+    init();
+    requestAnimationFrame(animate);
+}
+
+function animate() {
+    if (!gameActive) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Keyboard controls
+    if (keys['ArrowUp'] || keys['KeyW']) shark.y -= shark.speed;
+    if (keys['ArrowDown'] || keys['KeyS']) shark.y += shark.speed;
+    if (keys['ArrowLeft'] || keys['KeyA']) { shark.x -= shark.speed; shark.dir = -1; }
+    if (keys['ArrowRight'] || keys['KeyD']) { shark.x += shark.speed; shark.dir = 1; }
+
+    // Keep shark in bounds
+    shark.x = Math.max(0, Math.min(canvas.width, shark.x));
+    shark.y = Math.max(0, Math.min(canvas.height, shark.y));
+
+    // Draw Shark
+    ctx.save();
+    ctx.font = `${shark.size}px Arial`;
+    ctx.translate(shark.x, shark.y);
+    if(shark.dir === -1) ctx.scale(-1, 1);
+    ctx.fillText('🦈', -shark.size/2, shark.size/2);
+    ctx.restore();
+
+    spawnEnemies();
+    enemies.forEach((enemy, i) => {
+        enemy.update();
+        enemy.draw();
+        if (enemy.x < -300 || enemy.x > canvas.width + 300) enemies.splice(i, 1);
+    });
+
+    checkCollisions();
+    requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', () => {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+});
+
+init();
+animate();
+</script>
+</body>
+</html>
